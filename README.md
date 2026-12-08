@@ -73,7 +73,8 @@ ROADMAP.md, docs/DEVELOPMENT.md   plans and developer notes
 3. Widescreen viewer, native sound and music are on by default. Settings and pad mapping are in the launcher.
 
 ### Netplay
-- Two PCs on the same exe, LAN or internet. Host creates a lobby, the other joins. Rollback is the default.
+- Two PCs on the same exe. Host creates a lobby, the other joins. Rollback is the default.
+- Tested on LAN only. Internet play is untested (needs a forwarded port or VPN).
 - `PLAY_NETPLAY_DELAY.bat` (made by `release.ps1`) switches to delay sync. `PLAY_NETPLAY_DIAG.bat` writes timing logs.
 - Both PCs must run the identical `DOA_Recompiled.exe` or the lobby rejects the join.
 
