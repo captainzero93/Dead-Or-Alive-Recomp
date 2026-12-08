@@ -2,7 +2,7 @@
   <img src="docs/banner.jpg" alt="Dead or Alive" width="100%">
 </p>
 
-<h1 align="center">DOA Native</h1>
+<h1 align="center">Dead Or Alive Native</h1>
 <p align="center"><b>Dead or Alive (PS1, 1998) running as native PC code.</b><br>
 Static recompile + hand decompiled C, checked frame for frame against the original.</p>
 
@@ -103,6 +103,5 @@ psxrecomp is PolyForm Noncommercial and not included. Test workflow: [docs/DEVEL
 
 - This repo's own code: MIT ([LICENSE](LICENSE)). Vendored libsnd / libspu from lain-psx-decompiled: MIT. Function names from deadoralive-psx-decomp: MIT ([decomp/LICENSE.names-indieindie7](decomp/LICENSE.names-indieindie7)).
 - psxrecomp and its shared cores are PolyForm Noncommercial 1.0.0. The files in `patches/` contain their code, so they carry that licence and the built exe is for noncommercial use.
-- Not in this repo and never to be committed: disc images, the generated recompiled code (`generated/`), generated overlays (`overlay_static/`), Ghidra exports (`decomp/src/`), built exes.
 
 Dead or Alive is a trademark of Koei Tecmo. This project is not affiliated with Koei Tecmo. You need your own legally obtained disc.
