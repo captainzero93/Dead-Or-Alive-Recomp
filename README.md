@@ -2,7 +2,7 @@
   <img src="docs/banner.jpg" alt="Dead or Alive" width="100%">
 </p>
 
-<h1 align="center">Dead Or Alive Native</h1>
+<h1 align="center">DOA Native (unnoficial)</h1>
 <p align="center"><b>Dead or Alive (PS1, 1998) running as native PC code.</b><br>
 Static recompile + hand decompiled C, checked frame for frame against the original.</p>
 
