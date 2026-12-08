@@ -1,0 +1,58 @@
+diff --git a/include/recomp_image/image_reader.hpp b/include/recomp_image/image_reader.hpp
+index 9293fc9..01871bb 100644
+--- a/include/recomp_image/image_reader.hpp
++++ b/include/recomp_image/image_reader.hpp
+@@ -70,6 +70,8 @@ struct CDTrack {
+  * ReadSector()/ReadRawSector() address.
+  */
+ struct BinSegment {
++    std::unique_ptr<std::streambuf> mem;  // DOA: whole image in RAM (rdbuf of file)
++    std::vector<char> mem_data;
+     std::string   path;          // resolved on-disk path
+     std::ifstream file;          // opened for the reader's lifetime
+     uint32_t      start_lba;     // disc sector of this file's first stored sector
+diff --git a/src/image_reader.cpp b/src/image_reader.cpp
+index 685f7a9..31c738b 100644
+--- a/src/image_reader.cpp
++++ b/src/image_reader.cpp
+@@ -9,6 +9,32 @@
+ #include <cstring>
+ #include <cstdio>
+ #include <limits>
++#include <cstdlib>
++
++// DOA: serve reads from RAM so play never touches the disk.
++namespace {
++struct MemBuf : std::streambuf {
++    MemBuf(char* b, size_t n) { setg(b, b, b + n); }
++    pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode) override {
++        char* t = dir == std::ios_base::beg ? eback() : dir == std::ios_base::cur ? gptr() : egptr();
++        if (off < -(t - eback()) || off > egptr() - t) return pos_type(off_type(-1));
++        setg(eback(), t + off, egptr());
++        return pos_type(gptr() - eback());
++    }
++    pos_type seekpos(pos_type p, std::ios_base::openmode m) override { return seekoff(off_type(p), std::ios_base::beg, m); }
++};
++void load_to_ram(recomp_image::BinSegment& seg) {
++    if (std::getenv("RECOMP_IMAGE_NO_MEMLOAD")) return;
++    const uint64_t n = (uint64_t)seg.sector_count * (seg.raw ? 2352 : 2048);
++    if (n == 0 || n > (1ull << 30)) return;
++    try { seg.mem_data.resize((size_t)n); } catch (...) { return; }
++    seg.file.clear(); seg.file.seekg(0, std::ios::beg);
++    seg.file.read(seg.mem_data.data(), (std::streamsize)n);
++    if ((uint64_t)seg.file.gcount() != n) { seg.file.clear(); seg.mem_data.clear(); seg.mem_data.shrink_to_fit(); return; }
++    seg.mem.reset(new MemBuf(seg.mem_data.data(), seg.mem_data.size()));
++    seg.file.clear(); static_cast<std::ios&>(seg.file).rdbuf(seg.mem.get());
++}
++}
+ 
+ namespace recomp_image {
+ 
+@@ -390,6 +416,7 @@ bool ImageReader::Open(const std::string& filename) {
+         if (seg.sector_count == 0) { Close(); return false; }
+         seg.start_lba    = 0;  // assigned by the layout pass below
+         segments_.push_back(std::move(seg));
++        load_to_ram(segments_.back());
+     }
+ 
+     // Lay the files out on the disc and convert the pending cue tracks to

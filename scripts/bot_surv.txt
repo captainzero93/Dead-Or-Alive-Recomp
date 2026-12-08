@@ -1,0 +1,51 @@
+# bot_surv.txt: survival only, shots through the OV03 congrats scene (rank in)
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+poke 8008e314 2 3
+wait 2
+press x
+wait 180
+log survival
+cap 80093c88 4 1
+mash x 25 enter 8007157c 3600
+cap 80093c30 4 1
+mash x 25 enter 801e9034 8000
+unkeep
+log congrats
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+wait 40
+shot
+mash x 25 enter 8007157c 6000
+log survival done
+shot
+quit

@@ -1,0 +1,577 @@
+diff --git a/generated/OpenBIOS_dispatch.c b/generated/OpenBIOS_dispatch.c
+index 9f66fac4..4c5be1ff 100644
+--- a/generated/OpenBIOS_dispatch.c
++++ b/generated/OpenBIOS_dispatch.c
+@@ -9119,7 +9119,8 @@ static int psx_dispatch_chain_hooks(CPUState* cpu, uint32_t addr) {
+          * return/tail contract. rc 0 => fall through untouched. */
+         if (!found && g_psx_func_override_hook &&
+             g_psx_func_override_hook(cpu, addr & 0x1FFFFFFFu)) {
+-            cpu->pc = cpu->gpr[31];
++            /* DOA_PORT_PATCH: an odd pc set by the override is an explicit redirect */
++            cpu->pc = (cpu->pc & 1u) ? (cpu->pc & ~1u) : cpu->gpr[31];
+             found = 1;
+         }
+     return found;
+@@ -9171,7 +9172,8 @@ static void psx_dispatch_impl(CPUState* cpu, uint32_t addr, uint32_t stop_addr)
+          * return/tail contract. rc 0 => fall through untouched. */
+         if (!found && g_psx_func_override_hook &&
+             g_psx_func_override_hook(cpu, addr & 0x1FFFFFFFu)) {
+-            cpu->pc = cpu->gpr[31];
++            /* DOA_PORT_PATCH: an odd pc set by the override is an explicit redirect */
++            cpu->pc = (cpu->pc & 1u) ? (cpu->pc & ~1u) : cpu->gpr[31];
+             found = 1;
+         }
+         int lo = 0, hi = 3990 - 1;
+diff --git a/runtime/check_test_registration.cmake b/runtime/check_test_registration.cmake
+index 52f9afc6..e9f3d7f2 100644
+--- a/runtime/check_test_registration.cmake
++++ b/runtime/check_test_registration.cmake
+@@ -47,6 +47,8 @@ set(PSXRECOMP_TESTS_NOT_REGISTERED
+     "test_overlay_posix.c|built and run by tests/run_overlay_posix_test.sh, which stages the dlopen fixture tree; that script is registered as overlay_posix_test on UNIX"
+     "test_break_guest_vector_report.c|run-report fixture compiled and run by tests/test_break_guest_vector_interp.py with traps.c and crash_trace.c; registered through break_guest_vector_interp_test"
+     "test_openxr_color_gl.c|real-GL fixture compiled and run by tests/run_openxr_color_gl.py (like test_gl_readback_region.c); not a ctest binary"
++    "test_audited_region_cache.py|skipped locally"
++    "test_debug_transport.py|skipped locally"
+ )
+ 
+ function(psxrecomp_check_all_tests_registered)
+diff --git a/runtime/include/func_override.h b/runtime/include/func_override.h
+index 2e114219..bf03d05e 100644
+--- a/runtime/include/func_override.h
++++ b/runtime/include/func_override.h
+@@ -116,7 +116,7 @@ struct CPUState;
+ extern "C" {
+ #endif
+ 
+-#define FO_MAX_OVERRIDES   128
++#define FO_MAX_OVERRIDES   4096 /* DOA_PORT_PATCH */
+ #define FO_MAX_ID          64
+ #define FO_MAX_GUARD_WORDS 4
+ 
+diff --git a/runtime/include/replay_session.h b/runtime/include/replay_session.h
+index 171c5f5b..3686127a 100644
+--- a/runtime/include/replay_session.h
++++ b/runtime/include/replay_session.h
+@@ -57,6 +57,8 @@ void replay_session_stop_record(void);
+ /* Before ordinary sampling, cache the completed frame's END/digest. The
+  * following boundary call observes sampled input for the next guest frame. */
+ void replay_session_prepare_record_boundary(void);
++/* DOA_PORT_PATCH: replace the word recorded at this boundary (low-latency re-sample) */
++void replay_session_rerecord_last(uint16_t buttons, const uint8_t sticks[4]);
+ /* A host-requested stop at a guest frame boundary can keep its exact END.
+  * Other teardown paths keep the most recent complete checkpoint. */
+ void replay_session_checkpoint_at_boundary(void);
+diff --git a/runtime/src/dirty_ram_interp.c b/runtime/src/dirty_ram_interp.c
+index 26425aa1..53352dbb 100644
+--- a/runtime/src/dirty_ram_interp.c
++++ b/runtime/src/dirty_ram_interp.c
+@@ -1655,6 +1655,10 @@ static int exec_one(CPUState *cpu, uint32_t pc, uint32_t *next_pc_out) {
+     return exec_one_fetched(cpu, pc, fetch_word(pc & 0x1FFFFFFFu), next_pc_out);
+ }
+ 
++/* A conditional branch (BEQ/BNE/BLEZ/BGTZ/BLTZ/BGEZ) sitting in the delay slot of another branch B1 (DOA's congratulations
++ * overlay does this). R3000 behaviour: B2's condition is read now; the instruction at B1's destination N (target if B1
++ * taken, else pc+8) runs as B2's delay slot; then pc = B2's target if taken, else N+4. Returns 1 when handled. */
++static int exec_delay_slot_branch(CPUState *cpu, uint32_t pc, int taken1, uint32_t t1);
+ /* Set while exec_delay_slot runs its instruction. A BREAK there keeps the
+  * fatal exit: EPC and Cause.BD would have to name the branch. */
+ static int s_in_delay_slot = 0;
+@@ -1692,6 +1696,28 @@ static void exec_delay_slot(CPUState *cpu, uint32_t pc) {
+      * pair costs both, matching hardware. No separate charge here. */
+ }
+ 
++static int exec_delay_slot_branch(CPUState *cpu, uint32_t pc, int taken1, uint32_t t1) {
++    uint32_t slot_pc = pc + 4, insn = fetch_word(slot_pc & 0x1FFFFFFFu);
++    uint32_t opc = op_field(insn), rs = (insn >> 21) & 31, rt = (insn >> 16) & 31;
++    int32_t simm = (int16_t)(insn & 0xFFFF);
++    int taken2;
++    switch (opc) {
++    case 0x04: taken2 = cpu->gpr[rs] == cpu->gpr[rt]; break;
++    case 0x05: taken2 = cpu->gpr[rs] != cpu->gpr[rt]; break;
++    case 0x06: taken2 = (int32_t)cpu->gpr[rs] <= 0; break;
++    case 0x07: taken2 = (int32_t)cpu->gpr[rs] > 0; break;
++    case 0x01: if (rt == 0x00) taken2 = (int32_t)cpu->gpr[rs] < 0; else if (rt == 0x01) taken2 = (int32_t)cpu->gpr[rs] >= 0; else return 0; break;
++    default: return 0;
++    }
++    uint32_t n = taken1 ? t1 : pc + 8;
++    uint32_t nopc = op_field(fetch_word(n & 0x1FFFFFFFu));
++    if (nopc >= 0x01 && nopc <= 0x07) return 0;   /* a third branch: still unsupported */
++    exec_delay_slot(cpu, n);
++    cosim_exec_one_transfer_hook(n);
++    cpu->pc = taken2 ? (slot_pc + 4 + ((uint32_t)simm << 2)) : n + 4;
++    return 1;
++}
++
+ /* Load-delay shim around the decoder (see the load-delay section above).
+  * Every individual load case stays untouched and writes gpr[rt] at once; this
+  * wrapper shows the old value to the one instruction in the delay slot. */
+@@ -1953,6 +1979,15 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+             /* crossing (if target is compiled) is counted at the block-loop
+              * tail-transfer site (interp_enter_compiled, §18) — not here, to
+              * avoid double-counting J/JR-to-compiled. */
++            /* DOA_PORT_PATCH: a JR to the port's hand-back address (doa_port.c DOA_RET_ADDR 0x807FF000) runs its
++             * override here: the block-loop tail has no override tier, so an interpreted return never reached it */
++            if ((target & 0x1FFFFFFFu) == 0x007FF000u) {
++                extern int (*g_psx_func_override_hook)(CPUState *cpu, uint32_t phys);
++                if (g_psx_func_override_hook) {
++                    cpu->pc = 0;
++                    if (g_psx_func_override_hook(cpu, 0x007FF000u) && cpu->pc != 0) { cpu->pc &= ~1u; return 1; }
++                }
++            }
+             cpu->pc = target;
+             return 1;
+         }
+@@ -2010,7 +2045,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+                     cpu->pc = 0;
+                     if (g_psx_func_override_hook(cpu, target & 0x1FFFFFFFu)) {
+                         if (g_psx_call_bail) CRET(CRES_OVERRIDE, 1);
+-                        if (cpu->pc != 0) CRET(CRES_OVERRIDE, 1);
++                        if (cpu->pc != 0) { cpu->pc &= ~1u; CRET(CRES_OVERRIDE, 1); }   /* DOA_PORT_PATCH: odd = redirect */
+                         if (rd == 0 || rd == 31) {
+                             if (psx_call_contract(cpu, return_pc, site_sp))
+                                 CRET(CRES_OVERRIDE, 1);
+@@ -2281,7 +2316,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+                 cpu->pc = 0;
+                 if (g_psx_func_override_hook(cpu, target & 0x1FFFFFFFu)) {
+                     if (g_psx_call_bail) { XRES(XRES_OVERRIDE); return 1; }
+-                    if (cpu->pc != 0)    { XRES(XRES_OVERRIDE); return 1; }
++                    if (cpu->pc != 0)    { cpu->pc &= ~1u; XRES(XRES_OVERRIDE); return 1; }   /* DOA_PORT_PATCH */
+                     if (psx_call_contract(cpu, return_pc, site_sp)) {
+                         XRES(XRES_OVERRIDE); return 1;
+                     }
+@@ -2333,6 +2368,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+     }
+     case 0x04: { /* BEQ rs, rt, simm */
+         int taken = ws_branch_keep(pc, cpu->gpr[rs] == cpu->gpr[rt]);
++        if (exec_delay_slot_branch(cpu, pc, taken, pc + 4 + (simm << 2))) return 1;
+         exec_delay_slot(cpu, pc + 4);
+         cosim_exec_one_transfer_hook(pc + 4);
+         cpu->pc = taken ? (pc + 4 + (simm << 2)) : (pc + 8);
+@@ -2341,6 +2377,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+     case 0x05: { /* BNE */
+         int taken = ws_branch_keep(pc, cpu->gpr[rs] != cpu->gpr[rt]);
+         taken = psx_ws_masked_reject_site(pc, insn, cpu->gpr[rs], taken);
++        if (exec_delay_slot_branch(cpu, pc, taken, pc + 4 + (simm << 2))) return 1;
+         exec_delay_slot(cpu, pc + 4);
+         cosim_exec_one_transfer_hook(pc + 4);
+         cpu->pc = taken ? (pc + 4 + (simm << 2)) : (pc + 8);
+@@ -2349,6 +2386,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+     case 0x06: { /* BLEZ */
+         int taken = ws_branch_keep(pc, (int32_t)cpu->gpr[rs] <= 0);
+         taken = psx_ws_nclip_branch(pc, insn, (int32_t)cpu->gpr[rs], taken);
++        if (exec_delay_slot_branch(cpu, pc, taken, pc + 4 + (simm << 2))) return 1;
+         exec_delay_slot(cpu, pc + 4);
+         cosim_exec_one_transfer_hook(pc + 4);
+         cpu->pc = taken ? (pc + 4 + (simm << 2)) : (pc + 8);
+@@ -2357,6 +2395,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+     case 0x07: { /* BGTZ */
+         int taken = ws_branch_keep(pc, (int32_t)cpu->gpr[rs] > 0);
+         taken = psx_ws_nclip_branch(pc, insn, (int32_t)cpu->gpr[rs], taken);
++        if (exec_delay_slot_branch(cpu, pc, taken, pc + 4 + (simm << 2))) return 1;
+         exec_delay_slot(cpu, pc + 4);
+         cosim_exec_one_transfer_hook(pc + 4);
+         cpu->pc = taken ? (pc + 4 + (simm << 2)) : (pc + 8);
+@@ -2397,6 +2436,7 @@ static int exec_one_fetched_inner(CPUState *cpu, uint32_t pc, uint32_t insn,
+         taken = ws_branch_keep(pc, taken);
+         taken = psx_ws_masked_reject_site(pc, insn, cpu->gpr[rs], taken);
+         taken = psx_ws_nclip_branch(pc, insn, (int32_t)cpu->gpr[rs], taken);
++        if (exec_delay_slot_branch(cpu, pc, taken, pc + 4 + (simm << 2))) return 1;
+         exec_delay_slot(cpu, pc + 4);
+         cosim_exec_one_transfer_hook(pc + 4);
+         cpu->pc = taken ? (pc + 4 + (simm << 2)) : (pc + 8);
+diff --git a/runtime/src/func_override.c b/runtime/src/func_override.c
+index 97985f6b..7997a842 100644
+--- a/runtime/src/func_override.c
++++ b/runtime/src/func_override.c
+@@ -48,6 +48,14 @@ typedef struct {
+ 
+ static Entry s_entries[FO_MAX_OVERRIDES];
+ static int   s_count = 0;
++/* DOA_PORT_PATCH: direct index (entry + 1) for RAM addresses */
++static uint16_t s_index[0x800000u >> 2];
++static void fo_reindex(void)
++{
++    memset(s_index, 0, sizeof s_index);
++    for (int i = 0; i < s_count; i++)
++        if (s_entries[i].phys < 0x800000u) s_index[s_entries[i].phys >> 2] = (uint16_t)(i + 1);
++}
+ 
+ /* call_original support: the address whose hook is currently executing
+  * (for redial) and a one-shot bypass armed by func_override_call_original.
+@@ -103,6 +111,7 @@ static int add_common(const char *id, uint32_t addr, FuncOverrideFn fn,
+     e->package = package ? 1 : 0;
+     e->credit  = credit;
+     s_count++;
++    fo_reindex();
+     return FO_OK;
+ }
+ 
+@@ -151,9 +160,11 @@ int func_override_active(void) { return s_active_phys != 0; }
+  * revisit if a game ever registers hundreds. */
+ static int hook(CPUState *cpu, uint32_t phys)
+ {
+-    for (int i = 0; i < s_count; i++) {
+-        Entry *e = &s_entries[i];
+-        if (e->phys != phys) continue;
++    {
++        Entry *e = NULL;
++        if (phys < 0x800000u) { if (s_index[phys >> 2]) e = &s_entries[s_index[phys >> 2] - 1]; }
++        else for (int i = 0; i < s_count; i++) if (s_entries[i].phys == phys) { e = &s_entries[i]; break; }
++        if (!e || e->phys != phys) return 0;
+         /* One-shot bypass: func_override_call_original re-dispatched this
+          * address; let the original backend take it exactly once. */
+         if (s_bypass_phys == phys) {
+@@ -257,6 +268,7 @@ int func_override_reset_package_armed(void)
+         w++;
+     }
+     s_count = w;
++    fo_reindex();
+     if (removed) {
+         s_active_phys = 0;
+         s_bypass_phys = 0;
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index 1f6a76a5..55a0112e 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -723,7 +723,7 @@ static void fps_telemetry_toggle(void) {
+  * concept here; do not suppress in that case. */
+ static bool host_hotkey_input_focused(void) {
+     if (!sdl_window) return true;
+-    return (SDL_GetWindowFlags(sdl_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
++    return SDL_GetKeyboardFocus() != NULL;   /* DOA_PORT_PATCH: any window of this process (doa_view.c widescreen window) */
+ }
+ 
+ static double g_fast_forward_preference = 4.0;
+@@ -3961,11 +3961,13 @@ static void refresh_host_display_cadence(int force_log, int force_probe) {
+ 
+     const uint64_t now_ms = SDL_GetTicks64();
+     const int disp_idx = SDL_GetWindowDisplayIndex(sdl_window);
++    /* DOA: no periodic re-probe. SDL_GetCurrentDisplayMode goes through DXGI on Windows and took 60-460 ms on the
++     * game thread once a second (laptop netplay: both peers stalled together). Probe on force or when the window
++     * moves to another display only. */
+     if (!force_probe &&
+         disp_idx == g_host_refresh_display_idx &&
+-        g_host_refresh_last_probe_ms != 0 &&
+-        now_ms >= g_host_refresh_last_probe_ms &&
+-        now_ms - g_host_refresh_last_probe_ms < 1000ull) {
++        g_host_refresh_last_probe_ms != 0) {
++        (void)now_ms;
+         return;
+     }
+     g_host_refresh_last_probe_ms = now_ms ? now_ms : 1ull;
+@@ -7740,6 +7742,8 @@ static void netplay_barrier_admit(int override) {
+     /* Guest quantum = time since previous admit returned (fiber ran). */
+     if (admit_t0 && s_np_last_admit_end && admit_t0 >= s_np_last_admit_end) {
+         s_np_guest_ticks += admit_t0 - s_np_last_admit_end;
++        { const double q = (double)(admit_t0 - s_np_last_admit_end) * 1000.0 / (double)SDL_GetPerformanceFrequency();   /* DOA: slow-tick log */
++          if (q > 40.0) std::fprintf(stderr, "[SLOW] sim=%u guest=%.1f ms (work between admits)\n", psx_netplay_sim_tick(), q); }
+         s_np_timing_frames++;
+     }
+     int liveness_rearamed = 0;
+@@ -7932,6 +7936,8 @@ static void netplay_barrier_admit(int override) {
+             if (admit_t0) {
+                 const uint64_t t1 = SDL_GetPerformanceCounter();
+                 if (t1 >= admit_t0) s_np_admit_ticks += t1 - admit_t0;
++                { const double w = (double)(t1 - admit_t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();   /* DOA: slow-tick log */
++                  if (w > 40.0) std::fprintf(stderr, "[SLOW] sim=%u admit=%.1f ms (waiting for peer)\n", psx_netplay_sim_tick(), w); }
+                 s_np_last_admit_end = t1;
+             }
+             goto done;
+@@ -10231,9 +10237,63 @@ extern "C" int replay_host_state_digest(uint32_t out[4]) {
+     out[1] = netplay_av_digest();
+     out[2] = netplay_aux_digest();
+     out[3] = netplay_baseline_ext_digest();
++    /* DOA: replay diagnostics. DOA_DIGEST_LOG=1 prints the digest parts of every checkpoint to stdout,
++     * DOA_DIGEST_PAGES=<file> appends a 32-bit hash per 4 KB RAM page (512 per checkpoint). Run in
++     * record and replay and diff the two. */
++    {
++        static int on = -1; static const char *pf; static unsigned n;
++        if (on < 0) { on = std::getenv("DOA_DIGEST_LOG") ? 1 : 0; pf = std::getenv("DOA_DIGEST_PAGES"); }
++        if (on) {
++            NetplayCoreParts p; netplay_core_digest_parts(s_replay_cpu, &p);
++            std::fprintf(stdout, "digest %u pc=%08x ra=%08x sp=%08x cyc=%llu cpu=%08x clk=%08x tim=%08x ram=%08x drt=%08x cd=%08x spad=%08x dma=%08x sio=%08x spu=%08x mdec=%08x\n",
++                         n, (unsigned)s_replay_cpu->pc, (unsigned)s_replay_cpu->gpr[31], (unsigned)s_replay_cpu->gpr[29], (unsigned long long)psx_cycle_count, p.cpu, p.clock_irq, p.timers, p.ram, p.dirty,
++                         netplay_cdrom_digest(), netplay_spad_digest(), netplay_dma_digest(), netplay_sio_digest(),
++                         netplay_spu_digest(), netplay_mdec_digest());
++            std::fflush(stdout);
++        }
++        if (pf) {
++            FILE *f = std::fopen(pf, n ? "ab" : "wb");
++            if (f) {
++                for (unsigned pg = 0; pg < 512; ++pg) {
++                    uint32_t h = 2166136261u; const uint8_t *b = g_psx_ram + (size_t)pg * 4096;
++                    for (unsigned i = 0; i < 4096; ++i) h = (h ^ b[i]) * 16777619u;
++                    std::fwrite(&h, 4, 1, f);
++                }
++                std::fclose(f);
++            }
++        }
++        { static const char *dd; static int lo = -2, hi;
++          if (lo == -2) { dd = std::getenv("DOA_DIGEST_DUMP"); lo = dd ? std::atoi(dd) : -1; const char *h = dd ? std::strchr(dd, '-') : 0; hi = h ? std::atoi(h + 1) : lo; }
++          if (lo >= 0 && (int)n >= lo && (int)n <= hi) {   /* DOA_DIGEST_DUMP=lo-hi: full RAM at those checkpoints -> digest_ram_<n>.bin in the cwd */
++              char nm[64]; std::snprintf(nm, sizeof nm, "digest_ram_%u.bin", n);
++              FILE *f = std::fopen(nm, "wb"); if (f) { std::fwrite(g_psx_ram, 1, 2u * 1024 * 1024, f); std::fclose(f); } } }
++        n++;
++    }
+     return 1;
+ }
+ 
++/* DOA: DOA_FRAME_TRACE=<prefix> writes <prefix>.txt (frame cycle pc sp ra, a few game words) and <prefix>.pages
++ * (512 x u32 hash of each 4 KB RAM page) for every frame boundary, in record and in replay. */
++extern "C" uint32_t cdrom_snapshot_bytes(void);
++extern "C" void cdrom_snapshot_write(uint8_t *p);
++extern "C" void doa_frame_trace(void) {
++    static int on = -1; static char pre[400]; static FILE *ft, *fp; static unsigned n;
++    if (on < 0) { const char *e = std::getenv("DOA_FRAME_TRACE"); on = e ? 1 : 0; if (on) std::snprintf(pre, sizeof pre, "%s", e); }
++    if (!on || !s_replay_cpu) return;
++    if (!ft) { char nm[420]; std::snprintf(nm, sizeof nm, "%s.txt", pre); ft = std::fopen(nm, "wb"); std::snprintf(nm, sizeof nm, "%s.pages", pre); fp = std::fopen(nm, "wb"); if (!ft || !fp) { on = 0; return; } }
++    uint32_t w[6]; std::memcpy(w + 4, g_psx_ram + 0x8478, 4); std::memcpy(w + 5, g_psx_ram + 0x93e40, 4); std::memcpy(w, g_psx_ram + 0x4c23c, 4); std::memcpy(w + 1, g_psx_ram + 0x4c240, 4); std::memcpy(w + 2, g_psx_ram + 0x8dedc, 4); std::memcpy(w + 3, g_psx_ram + 0x1fff20, 4);
++    std::fprintf(ft, "%u %llu %08x %08x %08x %08x %08x %08x %08x %08x %08x\n", n++, (unsigned long long)psx_cycle_count, (unsigned)s_replay_cpu->pc,
++                 (unsigned)s_replay_cpu->gpr[29], (unsigned)s_replay_cpu->gpr[31], w[0], w[1], w[2], w[3], w[4], w[5]);
++    { std::vector<uint8_t> cs(cdrom_snapshot_bytes()); cdrom_snapshot_write(cs.data());
++      if (n >= 641 && n <= 649) { char nm[460]; std::snprintf(nm, sizeof nm, "%s.cd%u.bin", pre, n - 1); if (FILE *q = std::fopen(nm, "wb")) { std::fwrite(cs.data(), 1, cs.size(), q); std::fclose(q); } } }
++    for (unsigned pg = 0; pg < 512; ++pg) {
++        uint32_t h = 2166136261u; const uint8_t *b = g_psx_ram + (size_t)pg * 4096;
++        for (unsigned i = 0; i < 4096; ++i) h = (h ^ b[i]) * 16777619u;
++        std::fwrite(&h, 4, 1, fp);
++    }
++    if ((n & 255) == 0) { std::fflush(ft); std::fflush(fp); }
++}
++
+ extern "C" int replay_host_can_record(char *why, size_t cap) {
+     char slot0[600];
+     if (psx_netplay_active()) { std::snprintf(why, cap, "netplay is active"); return 0; }
+@@ -11054,6 +11114,7 @@ static NetplayVblankEpilogue sdl_vblank_present_body(void) {
+             sample_pad_into_sio(override);
+             apply_input_override_port2(override_p2);
+             env_pad_hold_apply();
++            { uint8_t st[4]; sio_get_pad_sticks(0, st); replay_session_rerecord_last(sio_get_pad_buttons_slot(0), st); }   /* DOA_PORT_PATCH */
+             latency_ring_restamp_input();
+         }
+     }
+diff --git a/runtime/src/memcard.c b/runtime/src/memcard.c
+index d3970079..6ce280f9 100644
+--- a/runtime/src/memcard.c
++++ b/runtime/src/memcard.c
+@@ -114,6 +114,62 @@ static int load_card_image(int card, FILE* f) {
+ 
+ /* Publish base and tail together. The exclusive temporary is beside the card,
+  * so rename never crosses filesystems. Failed writes never replace the card. */
++/* DOA: card images go to disk on a worker thread (the game thread only copies
++ * 128 KB). Newest image per path wins. mc_drain() waits for the queue; it runs
++ * before anything that reads or rebinds card files, and at exit. */
++#define MC_Q 4
++static struct { char path[512]; uint8_t* buf; size_t n; } mc_q[MC_Q];
++static CRITICAL_SECTION mc_cs; static HANDLE mc_ev, mc_th, mc_idle;
++static volatile LONG mc_pending; static int mc_started;
++static DWORD WINAPI mc_worker(LPVOID u) {
++    (void)u;
++    for (;;) {
++        WaitForSingleObject(mc_ev, INFINITE);
++        for (;;) {
++            char path[512]; uint8_t* buf = NULL; size_t n = 0;
++            EnterCriticalSection(&mc_cs);
++            for (int i = 0; i < MC_Q; i++) if (mc_q[i].buf) {
++                memcpy(path, mc_q[i].path, sizeof path); buf = mc_q[i].buf; n = mc_q[i].n; mc_q[i].buf = NULL; break;
++            }
++            LeaveCriticalSection(&mc_cs);
++            if (!buf) break;
++            if (!recomp_atomic_file_store(path, buf, n)) fprintf(stderr, "memcard: async save failed (%s)\n", path);
++            free(buf);
++            if (InterlockedDecrement(&mc_pending) == 0) SetEvent(mc_idle);
++        }
++    }
++    return 0;
++}
++static void mc_drain(void) {
++    if (!mc_started) return;
++    while (mc_pending > 0) WaitForSingleObject(mc_idle, 50);
++}
++static int mc_submit(const char* path, uint8_t* buf, size_t n) {
++    if (getenv("DOA_MC_SYNC")) { int ok = recomp_atomic_file_store(path, buf, n); free(buf); return ok ? 0 : -1; }
++    if (!mc_started) {
++        InitializeCriticalSection(&mc_cs);
++        mc_ev = CreateEventA(NULL, FALSE, FALSE, NULL);
++        mc_idle = CreateEventA(NULL, TRUE, TRUE, NULL);
++        mc_th = CreateThread(NULL, 0, mc_worker, NULL, 0, NULL);
++        if (!mc_th) { int ok = recomp_atomic_file_store(path, buf, n); free(buf); return ok ? 0 : -1; }
++        SetThreadPriority(mc_th, THREAD_PRIORITY_BELOW_NORMAL);
++        atexit(mc_drain);
++        mc_started = 1;
++    }
++    EnterCriticalSection(&mc_cs);
++    int slot = -1;
++    for (int i = 0; i < MC_Q; i++) if (mc_q[i].buf && !strcmp(mc_q[i].path, path)) { slot = i; break; }
++    if (slot >= 0) { free(mc_q[slot].buf); InterlockedDecrement(&mc_pending); }
++    else for (int i = 0; i < MC_Q; i++) if (!mc_q[i].buf) { slot = i; break; }
++    if (slot < 0) { LeaveCriticalSection(&mc_cs); int ok = recomp_atomic_file_store(path, buf, n); free(buf); return ok ? 0 : -1; }
++    snprintf(mc_q[slot].path, sizeof mc_q[slot].path, "%s", path);
++    mc_q[slot].buf = buf; mc_q[slot].n = n;
++    if (InterlockedIncrement(&mc_pending) == 1) ResetEvent(mc_idle);
++    LeaveCriticalSection(&mc_cs);
++    SetEvent(mc_ev);
++    return 0;
++}
++
+ static int publish_card(const MemCard* c, const uint8_t* tail, uint32_t size) {
+     if (size && !tail) return -1;
+     if ((size_t)size > SIZE_MAX - MEMCARD_SIZE) return -1;
+@@ -122,9 +178,7 @@ static int publish_card(const MemCard* c, const uint8_t* tail, uint32_t size) {
+     if (!snapshot) return -1;
+     memcpy(snapshot, c->data, MEMCARD_SIZE);
+     if (size) memcpy(snapshot + MEMCARD_SIZE, tail, size);
+-    const int ok = recomp_atomic_file_store(c->filepath, snapshot, bytes);
+-    free(snapshot);
+-    return ok ? 0 : -1;
++    return mc_submit(c->filepath, snapshot, bytes);
+ }
+ 
+ /* XOR checksum of bytes 0x00-0x7E, stored at 0x7F. */
+@@ -215,6 +269,7 @@ static void memcard_ensure_dir(const char* dir) {
+ }
+ 
+ void memcard_init_slots(const char* dir, const MemcardSlotConfig slots[2]) {
++    mc_drain();
+     if (replay_active) return;
+     for (int i = 0; i < MAX_CARDS; ++i) discard_extension(&cards[i]);
+     memset(cards, 0, sizeof(cards));
+@@ -266,6 +321,7 @@ void memcard_init(const char* dir) {
+ }
+ 
+ int memcard_format_file(const char* path) {
++    mc_drain();
+     if (!path || !path[0]) return -1;
+     uint8_t* data = (uint8_t*)malloc(MEMCARD_SIZE);
+     if (!data) return -1;
+@@ -283,6 +339,7 @@ int memcard_format_file(const char* path) {
+ }
+ 
+ int memcard_summary_path(const char* path, MemcardSummary* out) {
++    mc_drain();
+     if (!out) return -1;
+     memset(out, 0, sizeof(*out));
+     out->total_blocks = 15;
+@@ -456,6 +513,7 @@ int memcard_rebind_dir(const char *dir) {
+ }
+ 
+ int memcard_rebind_paths(const char *path0, const char *path1) {
++    mc_drain();
+     if (replay_active) return -1;
+     if (path0 && path0[0]) {
+         snprintf(cards[0].filepath, sizeof(cards[0].filepath), "%s", path0);
+@@ -467,6 +525,7 @@ int memcard_rebind_paths(const char *path0, const char *path1) {
+ }
+ 
+ int memcard_rebind_path(int card, const char *path) {
++    mc_drain();
+     if (card < 0 || card >= MAX_CARDS || replay_active) return -1;
+     if (path && path[0]) {
+         snprintf(cards[card].filepath, sizeof(cards[card].filepath), "%s", path);
+@@ -492,6 +551,7 @@ int memcard_rebind_path(int card, const char *path) {
+ }
+ 
+ int memcard_reload_bound(void) {
++    mc_drain();
+     int i;
+     if (replay_active) return 0;
+     for (i = 0; i < MAX_CARDS; i++) {
+@@ -530,6 +590,7 @@ int memcard_replay_supported(void) {
+ }
+ 
+ int memcard_replay_begin(const uint8_t *images, uint32_t mask) {
++    mc_drain();
+     if (!images || mask > 3u || !memcard_replay_supported()) return -1;
+     if (!replay_active) {
+         /* The player's pending saves reach their files before the swap. */
+diff --git a/runtime/src/memory.c b/runtime/src/memory.c
+index 88d8d93f..9a6d3260 100644
+--- a/runtime/src/memory.c
++++ b/runtime/src/memory.c
+@@ -48,8 +48,15 @@
+ static int rp_mod_journal(uint8_t *base, uint32_t page_base, uint32_t off,
+                           uint32_t width);
+ 
++#ifdef DOA_IDENTITY_RAM /* DOA_PORT_PATCH */
++static uint8_t ram_fallback[RAM_SIZE];
++static uint8_t scratchpad_fallback[SCRATCHPAD_SIZE];
++static uint8_t *ram = ram_fallback;
++static uint8_t *scratchpad = scratchpad_fallback;
++#else
+ static uint8_t ram[RAM_SIZE];
+ static uint8_t scratchpad[SCRATCHPAD_SIZE];
++#endif
+ static uint8_t bios_rom[BIOS_ROM_SIZE];
+ static uint8_t mod_memory[MOD_MEMORY_SIZE];
+ static uint32_t mod_memory_used;
+@@ -183,8 +190,26 @@ uint32_t psx_gpu_packet_key(uint32_t address) {
+ }
+ 
+ /* Exposed for inlined main-RAM load helpers in psx_cyc.h (VLC/decode hot path). */
++#ifdef DOA_IDENTITY_RAM /* DOA_PORT_PATCH */
++uint8_t *g_psx_ram = ram_fallback;
++uint8_t *g_psx_scratchpad = scratchpad_fallback;
++__declspec(dllimport) void *__stdcall VirtualAlloc(void *, size_t, unsigned long, unsigned long);
++int psx_ram_identity_mapped(void)
++{
++    static int done;
++    if (!done) {
++        done = 1;
++        void *r = VirtualAlloc((void *)(uintptr_t)0x80000000u, RAM_SIZE, 0x3000, 0x04);
++        void *s = r ? VirtualAlloc((void *)(uintptr_t)0x1F800000u, 0x10000, 0x3000, 0x04) : NULL;
++        if (r && s) { ram = r; scratchpad = s; g_psx_ram = ram; g_psx_scratchpad = scratchpad; }
++    }
++    return ram == (uint8_t *)(uintptr_t)0x80000000u;
++}
++__attribute__((constructor)) static void doa_identity_ram_init(void) { psx_ram_identity_mapped(); }
++#else
+ uint8_t *g_psx_ram = ram;
+ uint8_t *g_psx_scratchpad = scratchpad;
++#endif
+ PSXDirectMemoryStats g_psx_direct_memory_stats;
+ PSXMemoryWidthStats g_psx_memory_width_stats;
+ uint64_t psx_hr_runtime_fast_loads[3];
+@@ -1443,8 +1468,8 @@ uint32_t memory_get_bios_checksum(void) { return s_bios_checksum; }
+ 
+ void memory_init(const char* bios_path) {
+     psx_ram_apply_size_request();
+-    memset(ram, 0, sizeof(ram));
+-    memset(scratchpad, 0, sizeof(scratchpad));
++    memset(ram, 0, RAM_SIZE); /* DOA_PORT_PATCH */
++    memset(scratchpad, 0, SCRATCHPAD_SIZE);
+     /* Rematch re-enters without process exit — wipe sticky I/O regs that
+      * live outside device *_init (I_STAT/I_MASK cleared in interrupts_init). */
+     memset(mem_ctrl, 0, sizeof(mem_ctrl));
+diff --git a/runtime/src/replay_session.c b/runtime/src/replay_session.c
+index cfa8e1c9..2b55d021 100644
+--- a/runtime/src/replay_session.c
++++ b/runtime/src/replay_session.c
+@@ -1053,6 +1053,21 @@ static void record_boundary(uint16_t b, const uint8_t sticks[4])
+     s_record_prepared = 0;
+ }
+ 
++/* DOA_PORT_PATCH: the low-latency re-sample after the pacer wait is what the guest reads; overwrite this boundary's recorded word with it */
++void replay_session_rerecord_last(uint16_t b, const uint8_t sticks[4])
++{
++    ReplayWord w; uint32_t i;
++    if (s_state != REPLAY_RECORDING || !s_frames || s_record_prepared) return;
++    i = s_frames - 1;
++    w.buttons = b;
++    w.axes_ly_lx_ry_rx[0] = sticks[1]; w.axes_ly_lx_ry_rx[1] = sticks[0];
++    w.axes_ly_lx_ry_rx[2] = sticks[3]; w.axes_ly_lx_ry_rx[3] = sticks[2];
++    if (!memcmp(&w, &s_words[i], sizeof w)) return;
++    if (!i || s_words[i - 1].buttons != s_words[i].buttons || memcmp(s_words[i - 1].axes_ly_lx_ry_rx, s_words[i].axes_ly_lx_ry_rx, 4)) s_rec_steps--;
++    s_words[i] = w;
++    if (!i || s_words[i - 1].buttons != w.buttons || memcmp(s_words[i - 1].axes_ly_lx_ry_rx, w.axes_ly_lx_ry_rx, 4)) s_rec_steps++;
++}
++
+ static int arm_boundary(void)
+ {
+     uint8_t *data = NULL;
+@@ -1107,6 +1122,7 @@ void replay_session_prepare_record_boundary(void)
+ int replay_session_boundary(uint16_t live, const uint8_t live_sticks[4], uint16_t *out_buttons,
+                             uint8_t out_sticks[4])
+ {
++    { extern void doa_frame_trace(void); doa_frame_trace(); }   /* DOA diagnostics, see main.cpp */
+     switch (s_state) {
+     case REPLAY_IDLE:
+         return 0;

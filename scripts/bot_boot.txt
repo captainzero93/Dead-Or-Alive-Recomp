@@ -1,0 +1,6 @@
+log boot
+mash start 30 enter 8007157c 4000
+wait 60
+shot
+log end
+quit

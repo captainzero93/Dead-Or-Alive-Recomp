@@ -1,0 +1,43 @@
+
+# Hand-decompiled replacements (decomp/). Off by default; build in its own folder:
+#   cmake -S . -B build-decomp -DDOA_DECOMP=ON ...
+# DOA_PORT: decomp/port converted functions (doa_port.c + gen/*.c), needs patch_psxrecomp.py applied.
+option(DOA_DECOMP "Replace generated functions with decomp/hle C" OFF)
+set(DOA_DECOMP_FUNCS func_8006B57C)
+if(DOA_DECOMP)
+    set(_doa "${CMAKE_CURRENT_SOURCE_DIR}/../../decomp")
+    file(GLOB _doa_shards "${CMAKE_CURRENT_SOURCE_DIR}/generated/SLUS_006.06_full_*.c")
+    set(_doa_targets psx-runtime)
+    if(TARGET psx-runtime-pgxp)
+        list(APPEND _doa_targets psx-runtime-pgxp)
+    endif()
+    psxrecomp_select_guest_implementation(
+        NAME doa_decomp IMPLEMENTATION HLE
+        TARGETS ${_doa_targets}
+        GENERATED_SOURCES ${_doa_shards}
+        SYMBOLS ${DOA_DECOMP_FUNCS}
+        HLE_SOURCES "${_doa}/hle/doa_hle.c"
+        REFERENCE_PREFIX doa_lle_
+        SNAPSHOT_TAG 0x444F4101)
+    file(GLOB _doa_port CONFIGURE_DEPENDS "${_doa}/port/gen/*.c" "${_doa}/port/src/*.c")
+    file(GLOB _doa_snd CONFIGURE_DEPENDS "${_doa}/port/snd/*.c")   # lain software SPU + libsnd (MIT), used by doa_snd.c
+    list(APPEND _doa_port "${_doa}/port/doa_port.c" "${_doa}/port/doa_gfx.c" "${_doa}/port/doa_snd.c" "${_doa}/port/doa_cd.c" "${_doa}/port/doa_view.c" "${_doa}/port/doa_gpu.c" "${_doa}/port/doa_music.c" ${_doa_snd})
+    set_source_files_properties(${_doa_port} PROPERTIES COMPILE_OPTIONS "-fno-strict-aliasing;-fwrapv;-w")
+    foreach(_t ${_doa_targets})
+        target_sources(${_t} PRIVATE "${_doa}/mods/doa_widescreen.c" ${_doa_port})
+        target_compile_definitions(${_t} PRIVATE DOA_IDENTITY_RAM)
+    endforeach()
+    if(TARGET SDL3::SDL3)   # native viewer: reads the scene doa_gfx.c publishes
+        add_executable(doa_view "${_doa}/port/doa_view.c")
+        target_link_libraries(doa_view PRIVATE SDL3::SDL3)
+        target_compile_definitions(doa_view PRIVATE DOA_VIEW_STANDALONE)
+        add_dependencies(psx-runtime doa_view)
+    endif()
+endif()
+# launcher background picture (recomp-ui launcher_imgui.cpp, DOA edit): assets/img/background.tga
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/launcher_assets/img/background.tga")
+    add_custom_command(TARGET psx-runtime POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/launcher_assets/img/background.tga"
+                "$<TARGET_FILE_DIR:psx-runtime>/assets/img/background.tga"
+        VERBATIM)
+endif()

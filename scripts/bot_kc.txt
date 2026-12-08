@@ -1,0 +1,27 @@
+# bot_kc.txt: options -> key config (row 2), look around, quit
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+poke 8008e314 2 7
+wait 2
+press x
+wait 90
+log options
+press down
+wait 20
+press down
+wait 20
+press x
+wait 90
+log keycfg
+shot
+press down
+wait 30
+shot
+press down
+wait 30
+shot
+wait 120
+shot
+log end
+quit

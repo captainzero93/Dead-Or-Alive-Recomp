@@ -1,0 +1,35 @@
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index c411ceb..f3afbee 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -395,6 +395,7 @@ bool download_icon_button(const char* id, float side, bool enabled,
+ }
+ // g_th moved to external linkage above the anonymous namespace (see note).
+ 
++LauncherTexture g_wallpaper;   // DOA: optional assets/img/background.tga, drawn over the whole window
+ LauncherTexture g_boxart, g_pad, g_pad_analog, g_pad_digital, g_brand, g_memcard, g_fixed_controller;
+ struct ArtworkGallery {
+     std::string serial;
+@@ -1646,6 +1647,14 @@ ImU32 imcol(const LngColor& c, float a = 1.0f) {
+ void draw_crt_background(ImVec2 origin, ImVec2 size) {
+     const LauncherTheme& th = *g_th;
+     ImDrawList* bg = ImGui::GetBackgroundDrawList();
++    if (g_wallpaper.id && g_wallpaper.w > 0 && g_wallpaper.h > 0) {   // DOA: picture scaled to cover, dimmed, panels see-through
++        float s = std::max(size.x / g_wallpaper.w, size.y / g_wallpaper.h);
++        float w = g_wallpaper.w * s, h = g_wallpaper.h * s, x = origin.x + (size.x - w) * 0.5f, y = origin.y + (size.y - h) * 0.5f;
++        bg->AddImage(tid(g_wallpaper), ImVec2(x, y), ImVec2(x + w, y + h));
++        bg->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(6, 8, 14, 120));
++        ImGui::GetStyle().Colors[ImGuiCol_ChildBg].w = 0.78f;
++        return;
++    }
+     if (th.background_style == 1) {
+         draw_ps2_startup_background(bg, origin, size, (float)ImGui::GetTime());
+         return;
+@@ -16796,6 +16805,7 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+     g_boxart = launcher_texture_load(
+         asset(m->boxart_path && m->boxart_path[0] ? m->boxart_path
+                                                   : "assets/img/boxart.tga").c_str());
++    g_wallpaper = launcher_texture_load(asset("assets/img/background.tga").c_str());   // DOA: id 0 when the file is absent
+     if (m->fixed_controller && m->fixed_controller->image_path && m->fixed_controller->image_path[0])
+         g_fixed_controller = launcher_texture_load(asset(m->fixed_controller->image_path).c_str());
+     // A cover the player fetched (the cover button) goes in front of it.

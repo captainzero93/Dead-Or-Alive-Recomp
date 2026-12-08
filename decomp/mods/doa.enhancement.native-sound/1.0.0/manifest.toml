@@ -1,0 +1,22 @@
+format_version = 5
+id = "doa.enhancement.native-sound"
+version = "1.0.0"
+name = "Native sound effects"
+author = "ChoomRaider"
+description = "Mixes DOA's sound effects and voices from a native software SPU (decomp/port/snd). Active only when the game is started with DOA_SND=native."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-00606"
+
+[[feature]]
+id = "native-sound"
+name = "Native sound effects"
+description = "Sound effects and voices from the native software SPU. Needs DOA_SND=native."
+group = "Audio"
+default_enabled = true
+
+[[plugin]]
+feature = "native-sound"
+id = "doa_snd"

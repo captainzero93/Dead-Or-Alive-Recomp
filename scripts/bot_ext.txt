@@ -1,0 +1,68 @@
+# bot_ext.txt: unlock poke (0x80092cdb=ff), options -> Extra Config (row 3): fighting order (row 0 value 2), secret extra (row 6), stage list (row 7); then memory card (row 4)
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+poke 80092cdb 1 ff
+poke 8008e314 2 7
+wait 2
+press x
+wait 90
+press down
+wait 20
+press down
+wait 20
+press down
+wait 20
+press x
+wait 60
+log extra
+shot
+press right
+wait 20
+press right
+wait 20
+press x
+wait 90
+log order
+shot
+press tri
+wait 60
+press down
+wait 20
+press down
+wait 20
+press down
+wait 20
+press down
+wait 20
+press down
+wait 20
+press down
+wait 20
+press x
+wait 90
+log secret
+shot
+press tri
+wait 60
+press down
+wait 20
+press x
+wait 90
+log stagelist
+shot
+press tri
+wait 60
+press tri
+wait 60
+press down
+wait 20
+press x
+wait 150
+log memcard
+shot
+press tri
+wait 60
+shot
+log end
+quit

@@ -1,0 +1,93 @@
+prog	addr	name	size	sleeps	pure_wait_loops	thread_main
+OV00	800a5508	game_FightMainLoop	868	1	0	MAIN
+OV00	800acf24	game_DrawMainLoop	552	1	0	MAIN
+OV00	800aff20	game_RunFrameLoop	40	1	0	MAIN
+OV00	800b0b44	game_RunMainLoop	884	1	0	MAIN
+OV00	800b5fe8	cam_RunFreeCameraLoop	500	1	0	
+OV00	800bce8c	fighter_RunTaskLoop	156	1	0	MAIN
+OV00	800bff2c	fight_MainLoop	160	1	0	MAIN
+OV00	800c0504	fight_HandleMatchEndTimer	704	3	0	
+OV00	800c09a4	fight_InitMatchOpponents	1944	4	0	
+OV00	800c1aac	set_round_globals_wait_frames_state1_800c1aac	984	5	0	
+OV00	800c2088	fight_set_round_state_after_delay_800c2088	140	1	0	
+OV00	800c2114	fight_RoundStateContinuePrompt	1396	1	0	
+OV00	800c2688	fight_set_substate_by_round_wins_800c2688	4500	6	0	
+OV00	800c4a0c	gfx_build_two_sprite_prims_from_buf_800c4a0c	964	2	0	
+OV00	800c4ff4	team_DrawBattleReportLoop	160	1	0	
+OV00	800c6df8	fight_UpdateAllFighters	4048	1	0	MAIN
+OV00	800d3ec8	fight_MainLoop_800d3ec8	800	1	0	MAIN
+OV00	800dbce4	fight_MainLoop_800dbce4	176	1	0	MAIN
+OV00	800e21f0	forever_loop_light_setdirection_stage_update_800e21f0	164	1	0	MAIN
+OV01	80094734	charsel_thread_main_80094734	1092	2	0	
+OV01	80094b78	charsel_init_load_assets_80094b78	468	1	0	
+OV02	800949d4	opt_MenuMain	760	1	0	
+OV02	80094ee0	opt_GameConfigMenu	924	1	0	
+OV02	8009527c	opt_AudioConfigMenu	660	1	0	
+OV02	80095510	opt_ExtraConfigMenu	1356	2	0	
+OV02	80095a5c	opt_MemoryCardMenu	668	1	0	
+OV02	80095cf8	opt_RecordsMenu	416	1	0	
+OV02	8009783c	opt_ExtraSecretMenu	1644	1	0	
+OV02	80097ef0	opt_StageListMenu	816	1	0	
+OV02	80098220	call_func_then_call_ptr_stage_preview_callback_80098220	188	1	0	
+OV02	80098588	opt_FightingOrderMenu	1596	1	0	
+OV02	80098e08	opt_KeyConfigMenu	1500	1	0	
+OV02	8009fba8	mc_RunStateMachine	292	1	0	
+OV02	8009fe94	mc_StateReadLoop	288	1	0	
+OV03	801e9034	congrats_scene_main_801e9034	452	1	0	
+OV03	801e98b8	congrats_scene_init_801e98b8	1276	1	0	
+OV03	801eb3a4	congrats_start_win_pose_801eb3a4	1080	4	0	
+SLUS	8004d520	mcard_RunSaveMenu	332	1	0	
+SLUS	8004d66c	mcard_RunSaveMenuChecked	372	1	0	
+SLUS	8004d7e0	mcard_RunLoadMenu	236	1	0	
+SLUS	8004d8cc	mcard_RunLoadMenuResult	280	1	0	
+SLUS	8004db74	mcard_SaveCheckAndWrite	500	6	0	
+SLUS	8004dd68	mcard_SaveCheckAndWrite_2	412	5	0	
+SLUS	8004df04	mcard_LoadCheckAndRead	208	2	0	
+SLUS	8004dfd4	mcard_FormatPrompt	452	3	0	
+SLUS	8004e198	mcard_WriteSaveFile	368	1	0	
+SLUS	8004e308	mcard_ReadSaveFile	416	2	0	
+SLUS	8004e6e0	mcard_MsgWaitButton	360	1	0	
+SLUS	8004e848	mcard_MsgTimed	284	2	0	
+SLUS	8006adbc	loop_forever_if_args_out_of_range_or_table_entry_null_8006adbc	124	1	1	
+SLUS	8006b000	fade_TaskLoop	472	3	0	MAIN
+SLUS	8006b58c	loop_forever_thread_sleep_1_8006b58c	24	2	1	
+SLUS	8006b5b4	game_MainLoop	608	2	0	MAIN
+SLUS	8006cfc8	game_UpdatePause	856	1	0	
+SLUS	8006d62c	call_thread_sleep_1_then_gs_graph_offset_swap_calls_8006d62c	92	2	0	
+SLUS	8006ddd8	game_QuitToTitle	300	3	0	
+SLUS	8006df04	game_CheckSoftReset	524	3	0	
+SLUS	8006e16c	model_ParseRelocate	2536	1	0	
+SLUS	80070ce8	title_ModeLoop	436	1	0	MAIN
+SLUS	800727b0	game_VsModeLoop	248	1	0	
+SLUS	80072ff4	game_StateFightResult	804	2	0	
+SLUS	80073964	game_FinishFight	540	3	0	
+SLUS	80074330	game_ModeInitLoop	596	1	0	
+SLUS	800746ec	post_match_record_close_threads_run_result_800746ec	592	2	0	
+SLUS	80074a3c	game_SurvivalModeLoop	632	1	0	
+SLUS	800750a4	game_init_loop_dispatch_state_800750a4	456	1	0	
+SLUS	80075628	game_ModeLoopC	464	1	0	
+SLUS	80075808	close_threads_then_name_entry_80075808	168	2	0	
+SLUS	800758b0	ranking_pad_wait_start_match_800758b0	772	2	0	
+SLUS	80075bb4	game_ModeLoopD	632	1	0	
+SLUS	80075e40	game_StateBattleDoneRankResult	296	2	0	
+SLUS	80075f68	game_AfterFightFlow	724	4	0	
+SLUS	8007623c	ranking_ShowEntryScreen	740	3	0	
+SLUS	80076520	ranking_ShowEntryScreenB	792	5	0	
+SLUS	80076e98	screen_DrawLoadingTransition	1400	3	0	
+SLUS	80077420	option_ScreenUpdate	2832	1	0	
+SLUS	8007877c	option_resume_threads_redraw_8007877c	220	1	0	
+SLUS	800794ac	select_screen_main_loop_800794ac	660	1	0	
+SLUS	80079740	ranking_InitScreen	156	1	0	
+SLUS	8007c0f4	vs_RunResultScreen	336	1	0	
+SLUS	8007d42c	sort_tiles_stepped_loop_8007d42c	384	2	0	
+SLUS	8007d5ac	loop_gs_sorttile_thread_sleep_exit_after_16_8007d5ac	100	3	0	
+SLUS	8007e18c	vs_ExitResultTransition	1092	5	0	
+SLUS	8007e618	survival_RunResultScreen	652	3	0	
+SLUS	8007f72c	report_DrawTournament	1304	1	0	
+SLUS	8007fc44	report_DrawTimeAttack	2276	1	0	
+SLUS	80080528	report_DrawSurvival	844	1	0	
+SLUS	80080874	report_DrawKumite	2028	1	0	
+SLUS	800810bc	pad_wait_press_bit20_play_track_800810bc	256	1	0	
+SLUS	800811bc	entry_DrawByMode	232	1	0	
+SLUS	80082670	entry_DrawNextMatchFighters	1080	3	0	
+SLUS	80082cfc	loop2_text_submitfontpage_thread_sleep_1_80082cfc	80	2	0	

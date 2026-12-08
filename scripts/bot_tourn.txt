@@ -1,0 +1,114 @@
+# bot_tourn.txt: options then tournament win phase only, quit (tournament divergence bisect)
+# 4 kumite, 5 training, 6 team, 7 options. title_StateMenu = 8007157c. P1 hp 0x80093c30, P2 hp 0x80093c88.
+# Win phase: P2 hp capped at 1, mash X. Lose phase: P1 hp capped at 1, no buttons (X on the continue screen continues forever), then triangle.
+# Options: only cursor moves inside each page (right/x could change settings or key config).
+# KEY CONFIG skipped: no triangle exit there (triangle is a mappable button), it only leaves through its EXIT row.
+# Kumite left out: losing does not end it (30+ fights).
+# Never finish a mode (finishing loads OV03 congrats = interpreter crash).
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+log title menu
+shot
+# ---- options: open 7 entries in turn (x, look around, triangle back; O does nothing in options) ----
+poke 8008e314 2 7
+wait 2
+press x
+wait 90
+log options
+shot
+press x
+wait 60
+shot
+press down
+wait 20
+press down
+wait 20
+shot
+press tri
+wait 40
+log opt entry done
+press down
+wait 20
+press x
+wait 60
+shot
+press down
+wait 20
+press down
+wait 20
+shot
+press tri
+wait 40
+log opt entry done
+press down
+wait 20
+log skip key config
+press down
+wait 20
+press x
+wait 60
+shot
+press down
+wait 20
+press down
+wait 20
+shot
+press tri
+wait 40
+log opt entry done
+press down
+wait 20
+press x
+wait 60
+shot
+press down
+wait 20
+press down
+wait 20
+shot
+press tri
+wait 40
+log opt entry done
+press down
+wait 20
+press x
+wait 60
+shot
+press down
+wait 20
+press down
+wait 20
+shot
+press tri
+wait 40
+log opt entry done
+press down
+wait 20
+press x
+wait 60
+shot
+press down
+wait 20
+press down
+wait 20
+shot
+press tri
+wait 40
+log opt entry done
+press down
+wait 20
+mash tri 30 enter 8007157c 1800
+log options done
+shot
+wait 30
+# ---- tournament ----
+poke 8008e314 2 0
+wait 2
+press x
+wait 180
+log tournament
+cap 80093c88 4 1
+mash x 25 enter 8007157c 3600
+shot
+quit

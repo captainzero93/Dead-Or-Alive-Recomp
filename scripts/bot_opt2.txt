@@ -1,0 +1,127 @@
+# bot_opt2.txt: options with unlock flags poked (0x80092cdb=ff): open rows 3..14, then key config (row 2) last
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+poke 80092cdb 1 ff
+poke 8008e314 2 7
+wait 2
+press x
+wait 90
+log options
+shot
+press down
+wait 20
+press down
+wait 20
+press down
+wait 20
+log row 3
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 4
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 5
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 6
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 7
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 8
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 9
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 10
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 11
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 12
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 13
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log row 14
+press x
+wait 60
+shot
+press tri
+wait 40
+press down
+wait 20
+log keycfg
+poke 8008e314 2 7
+press up
+wait 20
+press up
+wait 20
+press x
+wait 60
+shot
+press down
+wait 20
+shot
+log end
+quit

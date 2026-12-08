@@ -1,0 +1,4 @@
+#include "../doa_port.h"
+/* OV00 @0x800b2380: NOT CONVERTED (register inputs v0/v1: Ghidra start is mid-function) */
+uint64_t P_OV00_800b2380(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, uint32_t a7)
+{ (void)a0; (void)a1; (void)a2; (void)a3; (void)a4; (void)a5; (void)a6; (void)a7; return 0; }

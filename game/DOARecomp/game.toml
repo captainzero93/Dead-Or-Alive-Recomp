@@ -1,0 +1,59 @@
+# Autofilled by tools/new_project_layout/probe_disc.py from your legal dump.
+# Review before shipping. Runtime quirks / overlay seeds still need hand work.
+
+[game]
+name = "DOA"
+id = "SLUS-00606"
+players = 2
+exe = "disc/SLUS_006.06"
+disc = "../../Dead or Alive (USA).cue"   # your dump; setup.ps1 (probe_disc.py) writes the real path
+load_address = "0x80010000"
+entry_pc = "0x80010E44"
+text_size = "0x00084800"
+stack_base = "0x801FFFF0"
+
+# Digests are for data Track 01 (first BINARY FILE / TRACK 01).
+[prepare_disc]
+out_dir = "disc"
+bin_name = "Dead or Alive (USA).bin"
+cue_name = "Dead or Alive (USA).cue"
+boot_exe = "SLUS_006.06"
+known_sizes = [590344944]
+known_md5 = [
+  "2ec3459ca2812461b01aad51f3d8ccdb",
+]
+known_sha1 = [
+  "9ef85a844c30bb36e38748b15856b2b817750605",
+]
+known_crc32 = [
+  "9c3a1cd7",
+]
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "generated"
+strict = true
+
+[runtime]
+window_title = "DOA Recompiled"
+memcard_dir = "saves"
+overlay_cache = true
+
+[video]
+renderer = "opengl"
+aspect_ratio = "4:3"
+
+[controller]
+default_mode = "digital"
+lock_mode = true   # DOA reads a digital pad only: stick always folds onto the D-pad (netplay suppresses stick-as-button in analog mode)
+
+# Online mount gate: digests + track count + optional TOC fingerprint
+# (see docs/NETPLAY.md).
+[netplay]
+require_cue = true
+required_tracks = 29
+required_disc_fp = "48bf70951be1a781b1bc80930393fb1d360c5a6747d89a6145ef4450ab4d7fcd"
+
+[widescreen]
+hud_sprt_squash = true
+auto_ui_squash = true

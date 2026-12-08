@@ -1,0 +1,22 @@
+# bot_ta.txt: boot, time attack only (bisect)
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+shot
+poke 8008e314 2 1
+wait 2
+press x
+wait 180
+log time attack
+cap 80093c88 4 1
+mash x 25 enter 8007157c 3600
+
+cap 80093c30 4 1
+until enter 8007157c 4000
+mash tri 30 enter 8007157c 6000
+unkeep
+log time attack done
+shot
+wait 30
+log end
+quit

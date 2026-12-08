@@ -1,0 +1,29 @@
+# bot_vs2.txt: versus with pad 2 (press2): both pick, P1 wins (P2 hp capped), result screen, quit
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+poke 8008e314 2 2
+wait 2
+press x
+wait 180
+log charsel
+press x
+wait 60
+press2 x
+wait 60
+press2 x
+wait 120
+shot
+log fight
+cap 80093c88 4 1
+mash x 25 enter 00000001 4450
+log result
+shot
+wait 240
+shot
+unkeep
+wait 300
+wait 600
+shot
+log end
+quit

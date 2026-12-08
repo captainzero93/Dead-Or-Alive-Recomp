@@ -1,0 +1,20 @@
+# bot_cov.txt: coverage: attract demo (idle at title), then time attack won (P2 hp cap) through ranking entry. Fixed-length steps.
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+log attract
+wait 4000
+shot
+mash start 30 enter 00000001 600
+wait 120
+log ta
+poke 8008e314 2 1
+wait 2
+press x
+wait 180
+cap 80093c88 4 1
+mash x 20 enter 00000001 24000
+unkeep
+log end
+shot
+quit

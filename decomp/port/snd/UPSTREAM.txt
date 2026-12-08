@@ -1,0 +1,3 @@
+Vendored from helpers\lain-psx-decompiled-main\port\psx (src/lain_snd + include/psx/libspu.h, libsnd.h, types.h).
+Upstream: lain-psx-decompiled (MIT, Y0oshi), itself from PsyCross (MIT, see LICENSE).
+Local changes are marked "doa:".

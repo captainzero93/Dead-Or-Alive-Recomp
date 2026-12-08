@@ -1,0 +1,22 @@
+format_version = 5
+id = "doa.enhancement.native-view"
+version = "1.0.0"
+name = "Widescreen window"
+author = "ChoomRaider"
+description = "Native widescreen renderer window (decomp/port/doa_view.c). DOA_VIEW=off disables."
+resolver = "declarative"
+save_compatibility = "shared"
+
+[[target]]
+game_id = "SLUS-00606"
+
+[[feature]]
+id = "native-view"
+name = "Widescreen window"
+description = "Native widescreen renderer window (decomp/port/doa_view.c). DOA_VIEW=off disables."
+group = "Visual"
+default_enabled = true
+
+[[plugin]]
+feature = "native-view"
+id = "doa_view"

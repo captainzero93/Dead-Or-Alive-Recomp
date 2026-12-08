@@ -1,0 +1,4 @@
+
+[widescreen]
+hud_sprt_squash = true
+auto_ui_squash = true

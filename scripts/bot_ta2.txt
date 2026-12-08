@@ -1,0 +1,15 @@
+# bot_ta2.txt: time attack won (P2 hp cap, mash X) through the ranking name entry. Fixed-length mash.
+log boot
+mash start 30 enter 8007157c 4000
+wait 30
+poke 8008e314 2 1
+wait 2
+press x
+wait 180
+log ta
+cap 80093c88 4 1
+mash x 20 enter 00000001 26000
+unkeep
+log end
+shot
+quit

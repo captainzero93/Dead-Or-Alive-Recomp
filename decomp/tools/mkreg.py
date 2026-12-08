@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""mkreg.py <out dir> <port dir> <bins dir> [functions.tsv] [all.tsv fallback-build-dir]: copy tier-1 converted functions into <port>/gen and write
+<port>/gen/registry.c (doa_call switch, one override handler per function, guard words from the bins, and the
+RAM ranges only library/driver code references: IRQ-updated, skipped by the in-game compare).
+With all.tsv: every function in it is registered (for capture); those not in <port>/build/tier1.tsv are marked
+untested (never run native) and their C comes from fallback-build-dir."""
+import json, os, re, shutil, struct, sys
+OUT, PORT, BINS = sys.argv[1:4]
+BASE = {'SLUS':0x80010000,'OV00':0x80094420,'OV01':0x80094420,'OV02':0x80094420,'OV03':0x801e9000,'OV04':0x801e9000}
+B = f'{PORT}/build'; G = f'{PORT}/gen'
+for f in os.listdir(G):
+    if f.endswith('.c'): os.remove(f'{G}/{f}')
+meta = {}
+for p in BASE:
+    for l in open(f'{OUT}/meta_{p}.jsonl'):
+        m = json.loads(l); meta[(p, m['addr'])] = m
+rows = []
+tested = {tuple(l.split('\t')[:2]) for l in open(f'{B}/tier1.tsv')}
+ALL, FB = (sys.argv[5], sys.argv[6]) if len(sys.argv) > 6 else (f'{B}/tier1.tsv', B)
+for l in open(ALL):
+    p, a, n = l.rstrip('\n').split('\t'); t = (p, a) in tested; a = int(a, 16)
+    m = meta[(p, a)]; data = open(f'{BINS}/{p}.BIN', 'rb').read()
+    off = a - BASE[p]; w = struct.unpack('<4I', data[off:off+16])
+    src = open(f'{B if t else FB}/{p}/{a:08x}.c').read().replace('#include "../../doa_port.h"', '#include "../doa_port.h"')
+    src = re.sub(r'\bP_%08x\b' % a, 'P_%s_%08x' % (p, a), src)   # overlays share addresses: symbols carry the program
+    open(f'{G}/{p}_{a:08x}.c', 'w').write(src)
+    rows.append((p, a, n, w, max(1, m['size'] // 4), m['ret'] != 'void', t))
+# library-only RAM ranges: from a global used only by library modules up to the next global game code uses
+noise = []
+if len(sys.argv) > 4:
+    LIB = {'psyq_api','cd','spu','snd','pad','gpu','gs','gte','mcard','biosa0','biosb0','biosc0','kernel','etc','sys',
+           'thread','dma','intr','vsync','sio','tim','tmd','mdec','st','movie','sound','sfx','dbgpad'}
+    mod = {}
+    for l in open(sys.argv[4]):
+        t = l.rstrip('\n').split('\t')
+        if t[0] != 'prog': mod[(t[0], int(t[1], 16))] = os.path.basename(t[4]).replace('.c', '')
+    use, size = {}, {}
+    for (p, a), m in meta.items():
+        il = mod.get((p, a), 'misc') in LIB
+        for x in m['globals']:
+            if 0x80010000 <= x['addr'] < 0x80200000:
+                use.setdefault(x['addr'], set()).add(il); size[x['addr']] = max(size.get(x['addr'], 1), x['size'], 1)
+    # runs of library-only globals, from the first one to the end of the last one (gaps of unknown RAM up to 0x1000)
+    lo = hi = None
+    for a in sorted(use):
+        if use[a] == {True} and lo is not None and a - hi <= 0x1000:
+            hi = max(hi, a + size[a])
+        else:
+            if lo is not None: noise.append((lo, hi))
+            lo, hi = (a, a + size[a]) if use[a] == {True} else (None, None)
+    if lo is not None: noise.append((lo, hi))
+    # never the thread stacks (game functions write through pointers into callers' frames)
+    STACKS = [(0x80050000, 0x80068000)]
+    noise = [(a, b) for a, b in noise if not any(a < y and x < b for x, y in STACKS)]
+# globals game code reads but the vsync interrupt writes
+noise += [(0x8008e2e0, 0x8008e2e4)]   # g_gpu_odd_even_field (vsync_callback_toggle_field_call_gs_clearottable_800699fc)
+# guest functions safe to run twice in verify mode: game code whose whole static call tree avoids library/driver
+# modules, hardware registers and indirect calls (device side effects would otherwise happen twice)
+safe = []
+if len(sys.argv) > 4:
+    allm = {}
+    for (p, a), m in meta.items(): allm.setdefault(a, []).append((p, m))
+    memo = {}
+    def is_safe(a, stack=()):
+        if a in memo: return memo[a]
+        if a in stack: return True
+        ms = allm.get(a)
+        r = bool(ms) and all(mod.get((p, a), 'misc') not in LIB and not m.get('indirect') and not m.get('hw') for p, m in ms)
+        if r: r = all(is_safe(c['addr'], stack + (a,)) for p, m in ms for c in m['calls'])
+        memo[a] = r; return r
+    safe = sorted(a for a in allm if is_safe(a))
+    # functions whose call tree can switch guest threads or wait (only run natively with fibers)
+    WAIT = {'thread', 'biosa0', 'biosb0', 'biosc0', 'kernel', 'vsync', 'cd', 'mcard', 'st', 'sys'}
+    wmemo = {}
+    def waits(a, stack=()):
+        if a in wmemo: return wmemo[a]
+        if a in stack: return False
+        ms = allm.get(a)
+        r = not ms or any(mod.get((p, a), 'misc') in WAIT or m.get('indirect') for p, m in ms) or \
+            any(waits(c['addr'], stack + (a,)) for p, m in ms for c in m['calls'])
+        wmemo[a] = r; return r
+A = ', '.join(f'uint32_t a{i}' for i in range(8)); C = ', '.join(f'a{i}' for i in range(8))
+groups = {}
+for i, r in enumerate(rows): groups.setdefault(r[1], []).append(i)
+o = ['/* generated by tools/mkreg.py, do not edit */', '#include "../doa_port_rt.h"', '']
+o += [f'uint64_t P_{p}_{a:08x}({A});' for p, a, *_ in rows] + ['']
+# one override per address; overlays that share an address are told apart by the code resident there
+for a, ix in groups.items():
+    o.append(f'static int H{a:08x}(struct CPUState *c) {{ ' + ' '.join(f'if (doa_resident({i})) return doa_enter(c, {i});' for i in ix) + ' return 0; }')
+o += ['', 'const DoaEntry doa_table[] = {']
+for i, (p, a, n, w, cr, rv, t) in enumerate(rows):
+    h = f'H{a:08x}' if groups[a][0] == i else 'NULL'
+    wt = int(waits(a)) if len(sys.argv) > 4 else 1
+    o.append(f'    {{0x{a:08x}u, P_{p}_{a:08x}, {h}, "{p}:{n}", {{{", ".join("0x%08xu" % x for x in w)}}}, {cr}, {int(rv)}, {int(t)}, {wt}}},')
+o += ['};', f'const int doa_table_n = {len(rows)};', '']
+o += ['const uint32_t doa_safe_guest[] = {'] + ['    ' + ', '.join('0x%08xu' % x for x in safe[i:i + 8]) + ',' for i in range(0, len(safe), 8)] + ['};', f'const int doa_safe_guest_n = {len(safe)};', '']
+o += ['const uint32_t doa_noise[][2] = {']
+o += [f'    {{0x{a:08x}u, 0x{b:08x}u}},' for a, b in noise] + ['    {0, 0}', '};', '',
+      f'uint64_t doa_call(uint32_t addr, {A})', '{', '    switch (addr) {']
+for a, ix in groups.items():
+    o.append(f'    case 0x{a:08x}u:' + ''.join(f' if (doa_resident({i}) && doa_is_native({i})) return P_{rows[i][0]}_{a:08x}({C});' for i in ix) + ' break;')
+o += ['    }', f'    return doa_call_guest(addr, {C});', '}']
+open(f'{G}/registry.c', 'w').write('\n'.join(o) + '\n')
+print(len(rows), 'functions,', sum(r[-1] for r in rows), 'tested ->', G)
