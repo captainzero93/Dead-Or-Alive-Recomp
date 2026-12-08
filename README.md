@@ -26,6 +26,7 @@ A native PC port of **Dead or Alive** (NTSC-U, SLUS-00606) built on [psxrecomp](
 - Every MIPS instruction runs as recompiled native x86. No CPU emulation.
 - The game itself (menus, fighters, AI, camera, stages, rendering setup, every mode) is replaced by **readable, hand decompiled C**.
 - Each C function swaps in at its original address and is checked against the original: same RAM, same frames, same pixels.
+- Widescreen, high internal resolution, native sound, mods, 2 players, rollback netplay.
 
 **No game data is included.** Bring your own disc (USA, SLUS-00606).
 
@@ -41,7 +42,14 @@ A native PC port of **Dead or Alive** (NTSC-U, SLUS-00606) built on [psxrecomp](
 | Dead code | 37 functions with no callers |
 | Hardware layer | Native GPU + widescreen viewer (`doa_gpu.c`, `doa_gfx.c`, `doa_view.c`), native sound (lain SPU), native CD loads and CD audio. Pads, memory card, BIOS: psxrecomp runtime |
 | Launcher | pads, keyboard, P2, memory cards, mods, settings, netplay plumbing |
-| Netplay | 2 PCs, rollback, in sync; overlays compiled into the exe; widescreen viewer allowed |
+| Netplay | 2 PCs, rollback, in sync (LAN tested); overlays compiled into the exe; widescreen viewer allowed |
+
+### How it works
+- Each game function is C that replaces the original at its address (`registry.c`, `doa_port.c`). Verify mode runs both and compares RAM. Audit mode samples calls.
+- The 14 game thread mains are coroutines, so no host fibers stay parked across a thread switch. All game state lives in guest RAM, which is what lets rollback netplay save and restore it.
+- Natives charge the original's measured cycle cost, so frame timing and RNG match the original.
+- Replays are deterministic: the pad re-sample after the frame pacer is recorded.
+- The disc image is loaded into RAM and memory card saves are written in the background, so nothing stalls a frame.
 
 ### How it is verified
 - **Bot routes** (`scripts/bot_*.txt`) play every mode with scripted input for both pads (`press`, `press2`) and take a screenshot every 900 frames.
@@ -49,6 +57,14 @@ A native PC port of **Dead or Alive** (NTSC-U, SLUS-00606) built on [psxrecomp](
 - **Bisect**: a mismatch is bisected to the one guilty function in ~10 runs (`bis_frame.sh`, `decomp/tools/fnbisect.py`).
 - **Offline difftest**: functions run native vs original under unicorn on captured and borrowed game states.
 - **Cycle credit**: natives charge the original's measured cycle cost (`setcredit.py`, `DOA_CYCLOG`), so frame timing and RNG stay identical.
+
+### Differences from the original
+- `800a648c` (part chain setup): the original reads its chain list through RAM word 0 when a character/costume has no chains (Bass and others). That word holds CD position bytes, so the result depended on timing and could corrupt P2's AI data. Native sets no chains.
+- Everything else is checked to behave the same as the original.
+
+### Known issues
+- Ranking entry, memory card menu and the secret extra menu are not covered by a test route (original code runs).
+- Netplay: client window stays open when the host quits, lobby repeats "player has joined", analog stick untested, internet play untested.
 
 ## Layout
 
@@ -68,14 +84,14 @@ ROADMAP.md, docs/DEVELOPMENT.md   plans and developer notes
 
 ## Running
 
-1. Build (below) or take a build from a friend who built it. Start `DOA_Recompiled.exe`; the launcher asks for your disc image on first run.
+1. Download `DOA-Native-0.1.0-win64.zip` from [Releases](../../releases), or build it yourself (below). Extract it and start `DOA_Recompiled.exe`; the launcher asks for your disc image on first run.
 2. The disc image is loaded into RAM at start (about 560 MB), so play never reads the disk.
 3. Widescreen viewer, native sound and music are on by default. Settings and pad mapping are in the launcher.
 
 ### Netplay
 - Two PCs on the same exe. Host creates a lobby, the other joins. Rollback is the default.
 - Tested on LAN only. Internet play is untested.
-- `PLAY_NETPLAY_DELAY.bat` (made by `release.ps1`) switches to delay sync. `PLAY_NETPLAY_DIAG.bat` writes timing logs.
+- `PLAY_NETPLAY_DELAY.bat` switches to delay sync. `PLAY_NETPLAY_DIAG.bat` writes timing logs.
 - Both PCs must run the identical `DOA_Recompiled.exe` or the lobby rejects the join.
 
 ## Roadmap
